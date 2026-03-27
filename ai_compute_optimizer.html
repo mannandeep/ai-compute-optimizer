@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Compute Procurement Optimizer</title>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.25.0/full/pyodide.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --dark:    #1a4731;
+  --dark2:   #122f21;
+  --mid:     #2d6a4f;
+  --mint:    #52b788;
+  --mint2:   #95d5b2;
+  --pale:    #d8f3dc;
+  --pale2:   #b7e4c7;
+  --bg:      #f4f7f5;
+  --surface: #ffffff;
+  --border:  rgba(26,71,49,0.09);
+  --border2: rgba(26,71,49,0.20);
+  --text:    #0d1f16;
+  --muted:   #4a6358;
+  --faint:   #8fa99a;
+  --mono:    'SF Mono','Fira Code',monospace;
+  --warn:    #fef3c7;
+  --warn-t:  #92400e;
+  --danger:  #fee2e2;
+  --danger-t:#991b1b;
+}
+html { scroll-behavior: smooth; }
+body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif; font-size: 13px; line-height: 1.6; min-height: 100vh; display: flex; }
+
+/* ── Loading ── */
+#loading { position: fixed; inset: 0; background: var(--dark2); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 300; gap: 0; }
+.spin { width: 32px; height: 32px; border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--mint2); border-radius: 50%; animation: spin .8s linear infinite; margin-bottom: 16px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading h2 { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 4px; }
+#loading p  { font-size: 11px; color: rgba(255,255,255,0.4); margin-bottom: 22px; }
+.lbar  { width: 140px; height: 2px; background: rgba(255,255,255,0.1); border-radius: 1px; }
+.lfill { height: 2px; background: var(--mint); border-radius: 1px; transition: width .3s; }
+#lstatus { font-size: 10px; color: rgba(255,255,255,0.25); margin-top: 8px; font-family: var(--mono); }
+
+/* ── Sidebar ── */
+.sidebar {
+  width: 232px; flex-shrink: 0; background: var(--dark);
+  display: flex; flex-direction: column;
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  padding: 22px 0 20px;
+}
+
+.sb-brand { padding: 0 16px 18px; border-bottom: 1px solid rgba(255,255,255,0.06); margin-bottom: 6px; }
+.sb-brandrow { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.sb-mark { width: 26px; height: 26px; background: var(--mint); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: var(--dark); font-family: var(--mono); flex-shrink: 0; }
+.sb-title { font-size: 13px; font-weight: 700; color: #fff; }
+.sb-tagline { font-size: 10px; color: rgba(255,255,255,0.35); line-height: 1.5; }
+
+.sb-label { font-size: 9px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: rgba(255,255,255,0.25); padding: 0 16px; margin: 14px 0 8px; }
+
+/* Params */
+.sb-params { padding: 0 12px; }
+.pr { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.pn { font-size: 11px; color: rgba(255,255,255,0.5); flex: 1; line-height: 1.3; }
+.pv { font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.85); font-family: var(--mono); width: 36px; text-align: right; flex-shrink: 0; }
+input[type=range] { width: 64px; flex-shrink: 0; -webkit-appearance: none; height: 3px; background: rgba(255,255,255,0.15); border-radius: 2px; outline: none; cursor: pointer; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--mint); cursor: pointer; border: 2px solid var(--dark); }
+
+/* Status */
+.sb-status { margin: auto 12px 0; background: rgba(255,255,255,0.04); border-radius: 8px; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.06); }
+.sdrow { display: flex; align-items: center; gap: 7px; }
+.sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); flex-shrink: 0; }
+.sdot.run { animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.25} }
+.slbl { font-size: 10px; color: rgba(255,255,255,0.35); font-family: var(--mono); }
+
+/* ── Main ── */
+.main { flex: 1; min-width: 0; padding: 28px 24px 64px; }
+
+/* Tool header */
+.tool-header { margin-bottom: 20px; }
+.tool-header h1 { font-size: 20px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 5px; }
+.tool-oneliner { font-size: 13px; color: var(--muted); line-height: 1.6; max-width: 620px; margin-bottom: 14px; }
+
+/* Resource pills row */
+.res-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.res-pill { background: var(--surface); border: 1px solid var(--border2); border-radius: 20px; padding: 5px 12px 5px 8px; display: flex; align-items: center; gap: 7px; cursor: default; position: relative; }
+.res-pill:hover .res-tip { display: block; }
+.res-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); flex-shrink: 0; }
+.res-dot.warn  { background: #f59e0b; }
+.res-dot.tight { background: #ef4444; }
+.res-pill-name { font-size: 12px; font-weight: 600; color: var(--text); }
+.res-pill-pct  { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+.res-tip { display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 240px; background: var(--text); color: #fff; font-size: 11px; line-height: 1.6; padding: 10px 13px; border-radius: 9px; z-index: 50; box-shadow: 0 4px 20px rgba(0,0,0,0.15); }
+.res-tip strong { color: var(--mint2); }
+
+/* LP insight banner */
+.banner { background: var(--dark); border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; display: flex; gap: 12px; align-items: flex-start; }
+.banner-label { font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mint2); margin-bottom: 4px; }
+.banner-text  { font-size: 13px; color: rgba(255,255,255,0.85); line-height: 1.7; }
+.banner-text strong { color: #fff; }
+
+/* Tabs */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border2); margin-bottom: 24px; }
+.tab-btn { padding: 8px 18px 10px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--faint); font-family: inherit; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all .12s; }
+.tab-btn:hover { color: var(--muted); }
+.tab-btn.active { color: var(--dark); border-bottom-color: var(--dark); font-weight: 600; }
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+
+/* Tab explainer */
+.tab-explain { background: var(--pale); border-radius: 10px; padding: 14px 16px; margin-bottom: 20px; display: flex; gap: 12px; }
+.te-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+.te-title { font-size: 12px; font-weight: 700; color: var(--dark); margin-bottom: 3px; }
+.te-text  { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+/* Cards */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 18px; }
+.card + .card { margin-top: 12px; }
+.card-title { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); margin-bottom: 14px; }
+.g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.g3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; }
+.g4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; }
+@media(max-width:880px){ .g4 { grid-template-columns: 1fr 1fr; } .g3 { grid-template-columns: 1fr 1fr; } }
+@media(max-width:600px){ .g2 { grid-template-columns: 1fr; } }
+
+/* Metric */
+.metric { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 14px; }
+.ml { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); margin-bottom: 5px; display: flex; align-items: center; gap: 5px; }
+.mv { font-size: 26px; font-weight: 700; font-family: var(--mono); letter-spacing: -.03em; line-height: 1; color: var(--text); margin-bottom: 3px; }
+.ms { font-size: 11px; color: var(--muted); }
+.metric.hi { border-color: var(--mint2); }
+.metric.hi .mv { color: var(--dark); }
+
+/* Tooltip icon */
+.ti { display: inline-flex; width: 14px; height: 14px; border-radius: 50%; background: var(--border2); align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: var(--muted); cursor: help; position: relative; flex-shrink: 0; }
+.ti:hover .tib { display: block; }
+.tib { display: none; position: absolute; left: 18px; top: -4px; width: 220px; background: var(--text); color: #fff; font-size: 11px; line-height: 1.6; padding: 10px 12px; border-radius: 8px; z-index: 60; font-weight: 400; letter-spacing: 0; text-transform: none; font-family: inherit; box-shadow: 0 4px 20px rgba(0,0,0,0.15); pointer-events: none; }
+
+/* ── SCENARIO CARDS (single green palette) ── */
+.sc-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; margin-bottom: 12px; }
+@media(max-width:880px){ .sc-grid { grid-template-columns: 1fr 1fr; } }
+
+.sc { background: var(--surface); border: 1.5px solid var(--border); border-radius: 11px; padding: 16px; cursor: pointer; transition: border-color .12s, box-shadow .12s; position: relative; overflow: hidden; }
+.sc::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--mint2); opacity: 0; transition: opacity .12s; }
+.sc:hover  { border-color: var(--border2); box-shadow: 0 2px 10px rgba(26,71,49,0.08); }
+.sc.active { border-color: var(--mint2); }
+.sc.active::before { opacity: 1; }
+
+.sc-tag  { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 5px; margin-bottom: 10px; background: var(--pale); color: var(--dark); }
+.sc-name { font-size: 13px; font-weight: 600; margin-bottom: 3px; color: var(--text); }
+.sc-desc { font-size: 11px; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+.sc-num  { font-size: 32px; font-weight: 700; font-family: var(--mono); letter-spacing: -.04em; line-height: 1; color: var(--text); margin-bottom: 2px; }
+.sc-numl { font-size: 9px; color: var(--faint); text-transform: uppercase; letter-spacing: .07em; margin-bottom: 8px; }
+.sc-rev  { font-size: 12px; font-weight: 700; font-family: var(--mono); color: var(--muted); margin-bottom: 8px; }
+.sc-rev.risk { color: var(--danger-t); }
+.sc-delta { font-size: 11px; font-weight: 600; font-family: var(--mono); display: inline-flex; padding: 2px 7px; border-radius: 4px; margin-bottom: 8px; background: var(--pale); color: var(--muted); }
+.sc-delta.neg { background: var(--danger); color: var(--danger-t); }
+.sc-delta.pos { background: var(--pale); color: var(--dark); }
+.sc-bind { font-size: 10px; font-weight: 600; padding: 3px 7px; border-radius: 4px; display: inline-block; background: var(--pale2); color: var(--dark); }
+
+/* Why box */
+.why-box { background: var(--pale); border-left: 3px solid var(--mint); border-radius: 0 9px 9px 0; padding: 14px 16px; margin-bottom: 14px; }
+.why-title { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dark); margin-bottom: 6px; }
+.why-text  { font-size: 13px; color: var(--text); line-height: 1.7; }
+.why-text strong { font-weight: 700; color: var(--dark); }
+
+/* Constraint bars */
+.cbar { margin-bottom: 12px; }
+.cbar-hd { display: flex; justify-content: space-between; margin-bottom: 4px; }
+.cbar-name { font-size: 12px; font-weight: 500; }
+.cbar-pct  { font-size: 11px; font-family: var(--mono); color: var(--muted); }
+.cbar-track { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.cbar-fill  { height: 8px; border-radius: 4px; background: var(--mint); transition: width .5s cubic-bezier(.4,0,.2,1); }
+.cbar-fill.warn   { background: #fcd34d; }
+.cbar-fill.danger { background: #f87171; }
+.cbar-note { font-size: 10px; color: var(--faint); margin-top: 2px; }
+
+/* Shadow price rows */
+.sp-row { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.sp-row:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+.sp-hd  { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.sp-name { font-size: 13px; font-weight: 600; }
+.sp-val  { font-size: 18px; font-weight: 700; font-family: var(--mono); color: var(--dark); }
+.sp-desc { font-size: 11px; color: var(--muted); margin-bottom: 7px; line-height: 1.5; }
+.sp-track { height: 5px; background: var(--bg); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+.sp-fill  { height: 5px; background: var(--mint); border-radius: 3px; transition: width .5s; }
+.sp-action { background: var(--pale); border-radius: 7px; padding: 9px 11px; font-size: 12px; color: var(--dark); line-height: 1.6; }
+.sp-action strong { font-weight: 700; }
+
+/* Neg recommendation */
+.rec-box { background: var(--dark); border-radius: 10px; padding: 18px 20px; margin-bottom: 14px; color: #fff; }
+.rec-box h3 { font-size: 13px; font-weight: 700; color: var(--mint2); margin-bottom: 8px; }
+.rec-box p  { font-size: 13px; line-height: 1.7; color: rgba(255,255,255,0.8); }
+.rec-box strong { color: #fff; }
+
+/* Allocate */
+.alloc-box { background: var(--dark); border-radius: 10px; padding: 18px 20px; margin-bottom: 12px; color: #fff; }
+.alloc-box h3 { font-size: 13px; font-weight: 700; color: var(--mint2); margin-bottom: 12px; }
+.arow { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.arow-team { font-size: 12px; color: rgba(255,255,255,0.75); width: 130px; flex-shrink: 0; }
+.arow-track { flex: 1; height: 22px; background: rgba(255,255,255,0.07); border-radius: 5px; overflow: hidden; }
+.arow-fill  { height: 22px; background: var(--mint); border-radius: 5px; display: flex; align-items: center; padding-left: 9px; transition: width .5s; }
+.arow-fill.b2 { background: var(--mid); }
+.arow-fill.b3 { background: #1d6641; }
+.arow-lbl   { font-size: 11px; font-weight: 700; color: var(--dark); font-family: var(--mono); }
+.arow-pct   { font-size: 12px; font-family: var(--mono); font-weight: 700; color: #fff; width: 36px; text-align: right; flex-shrink: 0; }
+.alloc-rat  { font-size: 12px; color: rgba(255,255,255,0.45); border-top: 1px solid rgba(255,255,255,0.07); padding-top: 12px; margin-top: 4px; line-height: 1.7; }
+
+/* Heatmap */
+.hmtable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.hmtable th { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+.hmtable td { padding: 9px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 11px; font-weight: 600; }
+.hmtable td.sc-lbl { font-family: inherit; font-size: 12px; font-weight: 600; color: var(--text); }
+.hm-lo { background: var(--pale);  color: var(--dark); }
+.hm-md { background: var(--warn);  color: var(--warn-t); }
+.hm-hi { background: var(--danger);color: var(--danger-t); font-weight: 700; }
+
+/* Table */
+.atable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.atable th { text-align: left; padding: 7px 10px; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--border); }
+.atable td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.atable td.mono { font-family: var(--mono); font-size: 11px; }
+.atable tr:last-child td { border-bottom: none; }
+.atable tr.brow td { background: #fff5f5; }
+.atable tr.brow td:first-child { color: var(--danger-t); font-weight: 600; }
+.bp { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px; }
+.bp-y { background: var(--danger); color: var(--danger-t); }
+.bp-n { background: var(--pale);   color: var(--dark); }
+
+/* In-tab controls */
+.inline-ctrl { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+.ic-title { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); margin-bottom: 12px; }
+.ic-grid  { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; }
+@media(max-width:700px){ .ic-grid { grid-template-columns: 1fr 1fr; } }
+.ic-row { display: flex; flex-direction: column; gap: 4px; }
+.ic-label { font-size: 11px; color: var(--muted); }
+.ic-val   { font-size: 13px; font-weight: 700; font-family: var(--mono); color: var(--dark); }
+.ic-slider { width: 100%; }
+
+.chart-w { position: relative; width: 100%; }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="spin"></div>
+  <h2>Loading optimizer</h2>
+  <p>Starting Python + scipy via WebAssembly</p>
+  <div class="lbar"><div class="lfill" id="lfill" style="width:0%"></div></div>
+  <div id="lstatus">Fetching Pyodide...</div>
+</div>
+
+<!-- ══════════════ SIDEBAR ══════════════ -->
+<div class="sidebar">
+  <div class="sb-brand">
+    <div class="sb-brandrow">
+      <div class="sb-mark">SC</div>
+      <div class="sb-title">ProcureLP</div>
+    </div>
+    <div class="sb-tagline">AI Compute Supply Chain<br>Optimization Platform</div>
+  </div>
+
+  <div class="sb-label">Global parameters</div>
+  <div class="sb-params">
+    <div class="pr"><span class="pn">Quarterly budget</span><input type="range" min="1" max="20" step="0.5" id="budget" oninput="slide()"><span class="pv" id="budgetV">$8B</span></div>
+    <div class="pr"><span class="pn">LTA allocation</span><input type="range" min="0" max="100" step="5" id="lta" oninput="slide()"><span class="pv" id="ltaV">60%</span></div>
+    <div class="pr"><span class="pn">Spot premium</span><input type="range" min="0" max="100" step="5" id="spot" oninput="slide()"><span class="pv" id="spotV">35%</span></div>
+  </div>
+
+  <div class="sb-label">Baseline supply</div>
+  <div class="sb-params">
+    <div class="pr"><span class="pn">N3 wafer avail.</span><input type="range" min="10" max="100" step="5" id="n3s" oninput="slide()"><span class="pv" id="n3sV">65%</span></div>
+    <div class="pr"><span class="pn">HBM3E avail.</span><input type="range" min="10" max="100" step="5" id="hbms" oninput="slide()"><span class="pv" id="hbmsV">55%</span></div>
+    <div class="pr"><span class="pn">CoWoS avail.</span><input type="range" min="10" max="100" step="5" id="cows" oninput="slide()"><span class="pv" id="cowsV">40%</span></div>
+  </div>
+
+  <div class="sb-label">Accelerator BOM</div>
+  <div class="sb-params">
+    <div class="pr"><span class="pn">N3 dies / unit</span><input type="range" min="1" max="4" step="1" id="bn3" oninput="slide()"><span class="pv" id="bn3V">1</span></div>
+    <div class="pr"><span class="pn">HBM stacks / unit</span><input type="range" min="4" max="12" step="1" id="bhbm" oninput="slide()"><span class="pv" id="bhbmV">6</span></div>
+    <div class="pr"><span class="pn">CoWoS slots / unit</span><input type="range" min="1" max="3" step="1" id="bcow" oninput="slide()"><span class="pv" id="bcowV">1</span></div>
+  </div>
+
+  <div class="sb-status" style="margin-top:auto;margin-left:12px;margin-right:12px;">
+    <div class="sdrow">
+      <div class="sdot run" id="sDot"></div>
+      <span class="slbl" id="sLbl">Initializing...</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ MAIN ══════════════ -->
+<div class="main">
+
+  <!-- Tool header -->
+  <div class="tool-header">
+    <h1>AI Compute Procurement Optimizer</h1>
+    <p class="tool-oneliner">
+      This tool uses linear programming to find the optimal way to spend your quarterly budget across the three physical constraints that limit how many AI accelerators you can ship: N3 logic wafers, HBM3E memory, and CoWoS packaging slots. Adjust parameters in the sidebar and explore each workflow tab below.
+    </p>
+
+    <!-- Resource pills with tooltips -->
+    <div class="res-row" id="resPills">
+      <div class="res-pill">
+        <div class="res-dot tight"></div>
+        <span class="res-pill-name">N3 Wafer</span>
+        <span class="res-pill-pct" id="pill-n3">65%</span>
+        <div class="res-tip">
+          <strong>What is an N3 wafer?</strong><br>
+          The logic die at the heart of every AI accelerator. Manufactured exclusively by TSMC on its most advanced process node. Nvidia, Apple, and AMD all compete for the same fab slots. Currently at 65% of theoretical capacity.
+        </div>
+      </div>
+      <div class="res-pill">
+        <div class="res-dot tight"></div>
+        <span class="res-pill-name">HBM3E Memory</span>
+        <span class="res-pill-pct" id="pill-hbm">55%</span>
+        <div class="res-tip">
+          <strong>What is HBM3E?</strong><br>
+          High-Bandwidth Memory stacked beside the GPU die. Each H100-class accelerator requires 6 stacks. Supplied almost entirely by SK Hynix (60% share) and Samsung. Both suppliers are sold out through 2026. The H100 uses 80GB total across its 5 active stacks.
+        </div>
+      </div>
+      <div class="res-pill">
+        <div class="res-dot tight"></div>
+        <span class="res-pill-name">CoWoS Packaging</span>
+        <span class="res-pill-pct" id="pill-cow">40%</span>
+        <div class="res-tip">
+          <strong>What is CoWoS?</strong><br>
+          Chip-on-Wafer-on-Substrate. TSMC's advanced packaging process that physically bonds the GPU die to its HBM stacks on a silicon interposer. Without a CoWoS slot, finished dies and HBM are useless. Currently the tightest constraint. Sold out through mid-2026.
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- LP insight banner -->
+  <div class="banner" id="lpBanner">
+    <div>
+      <div class="banner-label">LP optimizer insight</div>
+      <div class="banner-text" id="lpText">Running scipy.optimize.linprog via HiGHS solver...</div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" id="tb-negotiate" onclick="goTab('negotiate')">Negotiate</button>
+    <button class="tab-btn" id="tb-plan" onclick="goTab('plan')">Plan</button>
+    <button class="tab-btn" id="tb-allocate" onclick="goTab('allocate')">Allocate</button>
+  </div>
+
+  <!-- ── NEGOTIATE ── -->
+  <div class="tab-pane active" id="tp-negotiate">
+    <div class="tab-explain">
+      <div>
+        <div class="te-title">Use this tab before a supplier meeting</div>
+        <div class="te-text">The LP calculates the shadow price of each resource: how much one additional unit is worth to your procurement plan. This tells you the maximum premium you can justify paying in LTA negotiations. The highest shadow price is where to focus.</div>
+      </div>
+    </div>
+
+    <div class="rec-box" id="negRec">
+      <h3>Supplier negotiation recommendation</h3>
+      <p id="negRecText">Running optimizer...</p>
+    </div>
+
+    <div class="g2">
+      <div class="card">
+        <div class="card-title">
+          Shadow prices by resource
+          <span class="ti">?<span class="tib">Shadow price = the dollar value gained by securing one additional unit. Calculated by the LP solver as the dual variable of each supply constraint. Highest value = push hardest here in negotiations.</span></span>
+        </div>
+        <div id="spRows">Loading...</div>
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:12px">
+          <div class="card-title">Resource utilization (baseline scenario)</div>
+          <div id="cbarRows">Loading...</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Negotiation leverage ranking</div>
+          <div class="chart-w" style="height:160px"><canvas id="negChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── PLAN ── -->
+  <div class="tab-pane" id="tp-plan">
+    <div class="tab-explain">
+      <div>
+        <div class="te-title">Use this tab for quarterly supply risk reviews</div>
+        <div class="te-text">Each card runs the LP under a different disruption scenario and shows how many accelerators you lose versus baseline, plus the dollar revenue at risk. Click any card to see a plain-English explanation of exactly why that constraint becomes binding in that scenario.</div>
+      </div>
+    </div>
+
+    <div class="sc-grid" id="scGrid">
+      <div class="sc sc-base active" id="C-baseline" onclick="pickSc('baseline')">
+        <div class="sc-tag">Baseline</div>
+        <div class="sc-name">Current conditions</div>
+        <div class="sc-desc">Q1 2025 market constraints. Nvidia holds CoWoS priority.</div>
+        <div class="sc-num" id="G-baseline">...</div>
+        <div class="sc-numl">accelerators / quarter</div>
+        <div class="sc-rev" id="R-baseline">...</div>
+        <div class="sc-delta" id="D-baseline">baseline</div><br>
+        <span class="sc-bind" id="B-baseline">...</span>
+      </div>
+      <div class="sc" id="C-taiwan" onclick="pickSc('taiwan')">
+        <div class="sc-tag">Taiwan risk</div>
+        <div class="sc-name">Geopolitical disruption</div>
+        <div class="sc-desc">CoWoS down 60%, N3 wafer down 40%.</div>
+        <div class="sc-num" id="G-taiwan">...</div>
+        <div class="sc-numl">accelerators / quarter</div>
+        <div class="sc-rev" id="R-taiwan">...</div>
+        <div class="sc-delta" id="D-taiwan">...</div><br>
+        <span class="sc-bind" id="B-taiwan">...</span>
+      </div>
+      <div class="sc" id="C-hbm" onclick="pickSc('hbm')">
+        <div class="sc-tag">Samsung yield fail</div>
+        <div class="sc-name">HBM supply shock</div>
+        <div class="sc-desc">HBM3E availability down 50%.</div>
+        <div class="sc-num" id="G-hbm">...</div>
+        <div class="sc-numl">accelerators / quarter</div>
+        <div class="sc-rev" id="R-hbm">...</div>
+        <div class="sc-delta" id="D-hbm">...</div><br>
+        <span class="sc-bind" id="B-hbm">...</span>
+      </div>
+      <div class="sc" id="C-export" onclick="pickSc('export')">
+        <div class="sc-tag">Export controls</div>
+        <div class="sc-name">US China restrictions</div>
+        <div class="sc-desc">N3 allocation cut 35%.</div>
+        <div class="sc-num" id="G-export">...</div>
+        <div class="sc-numl">accelerators / quarter</div>
+        <div class="sc-rev" id="R-export">...</div>
+        <div class="sc-delta" id="D-export">...</div><br>
+        <span class="sc-bind" id="B-export">...</span>
+      </div>
+    </div>
+
+    <div class="why-box" id="whyBox">
+      <div class="why-title">Why is this constraint binding?</div>
+      <div class="why-text" id="whyText">Click a scenario card above to see the explanation.</div>
+    </div>
+
+    <div class="g2">
+      <div class="card">
+        <div class="card-title">
+          Constraint heatmap: scenario vs resource
+          <span class="ti">?<span class="tib">Each cell = resource utilization in that scenario. Green = slack available. Yellow = near capacity (70-95%). Red = binding constraint (over 95%). A binding constraint directly caps your accelerator output.</span></span>
+        </div>
+        <table class="hmtable">
+          <thead><tr><th>Scenario</th><th>N3 wafer</th><th>HBM</th><th>CoWoS</th><th>Budget</th></tr></thead>
+          <tbody id="hmBody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-title">Revenue at risk by scenario ($M)</div>
+        <div class="chart-w" style="height:200px"><canvas id="planChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ALLOCATE ── -->
+  <div class="tab-pane" id="tp-allocate">
+    <div class="tab-explain">
+      <div>
+        <div class="te-title">Use this tab to brief your procurement teams on budget split</div>
+        <div class="te-text">The LP finds the optimal split of budget across three procurement teams. It tells you exactly what percentage to allocate to N3, HBM, and CoWoS procurement, and how much should come from LTA contracts versus spot market purchases. Adjust the spot premium slider to see how pricing affects the split.</div>
+      </div>
+    </div>
+
+    <!-- Inline spot premium control -->
+    <div class="inline-ctrl">
+      <div class="ic-title">Adjust spot market premium to see budget split change</div>
+      <div class="ic-grid">
+        <div class="ic-row">
+          <span class="ic-label">Spot market premium above LTA price</span>
+          <span class="ic-val" id="ic-spot">35%</span>
+          <input type="range" class="ic-slider" min="0" max="100" step="5" id="ic-spotR" oninput="icSlide()">
+        </div>
+        <div class="ic-row">
+          <span class="ic-label">LTA allocation percentage</span>
+          <span class="ic-val" id="ic-lta">60%</span>
+          <input type="range" class="ic-slider" min="0" max="100" step="5" id="ic-ltaR" oninput="icSlide()">
+        </div>
+        <div class="ic-row">
+          <span class="ic-label">Quarterly budget</span>
+          <span class="ic-val" id="ic-budget">$8B</span>
+          <input type="range" class="ic-slider" min="1" max="20" step="0.5" id="ic-budgetR" oninput="icSlide()">
+        </div>
+      </div>
+    </div>
+
+    <div class="alloc-box" id="allocBox">
+      <h3>Budget allocation recommendation</h3>
+      <div id="allocRows">Loading...</div>
+      <div class="alloc-rat" id="allocRat">Loading...</div>
+    </div>
+
+    <div class="g2">
+      <div class="card">
+        <div class="card-title">
+          Budget split: LTA vs spot
+          <span class="ti">?<span class="tib">LTA = Long Term Agreement. Locked price, guaranteed allocation. Spot = flexible but expensive. The LP optimises the mix to maximise accelerators shipped without overpaying. A higher spot premium pushes more spend to LTA.</span></span>
+        </div>
+        <div class="chart-w" style="height:200px"><canvas id="donutC"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Cost waterfall: where every dollar goes</div>
+        <div class="chart-w" style="height:200px"><canvas id="waterfallC"></canvas></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="card-title">Optimal allocation detail</div>
+      <table class="atable">
+        <thead><tr><th>Resource</th><th>LTA qty</th><th>Spot qty</th><th>LTA cost</th><th>Spot cost</th><th>Utilization</th><th>Status</th></tr></thead>
+        <tbody id="aBody"><tr><td colspan="7" style="color:var(--faint);padding:12px">Computing...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<script>
+/* ════════════════════════════════════════
+   SCENARIO PARAMS
+   Each disruption reduces specific supply
+   multipliers from the baseline values.
+   ════════════════════════════════════════ */
+const SC = {
+  baseline: { n3m:1.00, hm:1.00, cm:1.00, sm:1.00 },
+  taiwan:   { n3m:0.60, hm:1.00, cm:0.40, sm:1.80 },
+  hbm:      { n3m:1.00, hm:0.50, cm:1.00, sm:1.60 },
+  export:   { n3m:0.65, hm:1.00, cm:1.00, sm:1.50 },
+};
+const SC_NAMES = { baseline:'Baseline', taiwan:'Taiwan risk', hbm:'Samsung yield fail', export:'Export controls' };
+const REV_PER = 35000; // estimated revenue per accelerator ($)
+
+let pyodide = null;
+let timer = null;
+let selSc = 'baseline';
+let res = {};
+let baseGPUs = null;
+let negC = null, planC = null, donutChart = null, wfChart = null;
+
+/* ════════════════════════════
+   PYTHON LP MODEL
+   Key fix: removed the target
+   as a hard constraint so supply
+   limits actually drive the result.
+   ════════════════════════════ */
+const PY = `
+import numpy as np
+from scipy.optimize import linprog
+import json
+
+COSTS = {'n3': 3200, 'hbm': 1800, 'cow': 900}
+CAP   = {'n3': 1000000, 'hbm': 6000000, 'cow': 1000000}
+
+def lp(bb, lf, n3p, hp, cp, sp, bn3, bhbm, bcow, n3m, hm, cm, sm):
+    B   = bb * 1e9
+    lt  = lf / 100
+    spx = (1 + sp / 100) * sm
+
+    na = CAP['n3']  * n3p / 100 * n3m
+    ha = CAP['hbm'] * hp  / 100 * hm
+    ca = CAP['cow'] * cp  / 100 * cm
+
+    cn3l = COSTS['n3'];        cn3s = cn3l * spx
+    chl  = COSTS['hbm'];       chs  = chl  * spx
+    ccl  = COSTS['cow'];       ccs  = ccl  * spx
+
+    # Decision vars: [n3_lta, n3_spot, hbm_lta, hbm_spot, cow_lta, cow_spot, G]
+    # Objective: maximise G (accelerators shipped)
+    c = [0, 0, 0, 0, 0, 0, -1]
+
+    A = [
+        [cn3l, cn3s, chl, chs, ccl, ccs, 0],   # budget
+        [-1,  -1,   0,   0,   0,   0,  bn3],   # n3 BOM
+        [0,    0,  -1,  -1,   0,   0,  bhbm],  # hbm BOM
+        [0,    0,   0,   0,  -1,  -1,  bcow],  # cow BOM
+        [1,    0,   0,   0,   0,   0,   0],    # n3 LTA cap
+        [0,    0,   1,   0,   0,   0,   0],    # hbm LTA cap
+        [0,    0,   0,   0,   1,   0,   0],    # cow LTA cap
+        [1,    1,   0,   0,   0,   0,   0],    # n3 total supply
+        [0,    0,   1,   1,   0,   0,   0],    # hbm total supply
+        [0,    0,   0,   0,   1,   1,   0],    # cow total supply
+    ]
+    b = [B, 0, 0, 0, na*lt, ha*lt, ca*lt, na, ha, ca]
+
+    r = linprog(c, A_ub=A, b_ub=b, bounds=[(0, None)]*7, method='highs')
+    if not r.success:
+        return json.dumps({'ok': False})
+
+    x  = r.x
+    G  = round(x[6])
+    tc = x[0]*cn3l + x[1]*cn3s + x[2]*chl + x[3]*chs + x[4]*ccl + x[5]*ccs
+
+    n3u  = (x[0]+x[1]) / max(na, 1) * 100
+    hu   = (x[2]+x[3]) / max(ha, 1) * 100
+    cu   = (x[4]+x[5]) / max(ca, 1) * 100
+    budu = tc / B * 100
+
+    utils = {'N3 wafer': n3u, 'HBM': hu, 'CoWoS': cu, 'Budget': budu}
+    bind  = max(utils, key=utils.get)
+
+    # Shadow prices via numerical perturbation
+    sh = {}
+    for rn, il, it in [('N3 wafer', 4, 7), ('HBM', 5, 8), ('CoWoS', 6, 9)]:
+        b2 = b.copy()
+        b2[il] += 500 * lt
+        b2[it] += 500
+        r2 = linprog(c, A_ub=A, b_ub=b2, bounds=[(0, None)]*7, method='highs')
+        dg = (r2.x[6] - x[6]) if r2.success else 0
+        sh[rn] = round(dg * (tc / max(G, 1)) / 500)
+
+    return json.dumps({
+        'ok': True, 'G': G, 'tc': round(tc), 'B': B,
+        'bind': bind, 'sh': sh, 'cpg': round(tc / max(G, 1)),
+        'u': {k: round(v, 1) for k, v in utils.items()},
+        'n3':  {'l': round(x[0]), 's': round(x[1]), 'lc': round(x[0]*cn3l), 'sc': round(x[1]*cn3s), 'u': round(n3u,1)},
+        'hbm': {'l': round(x[2]), 's': round(x[3]), 'lc': round(x[2]*chl),  'sc': round(x[3]*chs),  'u': round(hu,1)},
+        'cow': {'l': round(x[4]), 's': round(x[5]), 'lc': round(x[4]*ccl),  'sc': round(x[5]*ccs),  'u': round(cu,1)},
+    })
+`;
+
+async function init() {
+  const fill = document.getElementById('lfill');
+  const st   = document.getElementById('lstatus');
+  st.textContent = 'Loading Pyodide...'; fill.style.width = '15%';
+  pyodide = await loadPyodide();
+  fill.style.width = '45%'; st.textContent = 'Installing numpy...';
+  await pyodide.loadPackage('numpy');
+  fill.style.width = '72%'; st.textContent = 'Installing scipy...';
+  await pyodide.loadPackage('scipy');
+  fill.style.width = '92%'; st.textContent = 'Building LP model...';
+  await pyodide.runPythonAsync(PY);
+  fill.style.width = '100%';
+  document.getElementById('loading').style.display = 'none';
+  syncInlineControls();
+  schedRun();
+}
+
+/* ── Helpers ── */
+function gp() {
+  return {
+    budget: +document.getElementById('budget').value,
+    lta:    +document.getElementById('lta').value,
+    spot:   +document.getElementById('spot').value,
+    n3s:    +document.getElementById('n3s').value,
+    hbms:   +document.getElementById('hbms').value,
+    cows:   +document.getElementById('cows').value,
+    bn3:    +document.getElementById('bn3').value,
+    bhbm:   +document.getElementById('bhbm').value,
+    bcow:   +document.getElementById('bcow').value,
+  };
+}
+
+function fmt(n)  { return Math.round(n).toLocaleString(); }
+function fmtM(n) { return n >= 1e9 ? '$' + (n/1e9).toFixed(1) + 'B' : '$' + Math.round(n/1e6) + 'M'; }
+function fmtSP(n) {
+  if (n >= 1e6) return '$' + (n/1e6).toFixed(1) + 'M';
+  if (n >= 1000) return '$' + Math.round(n/1000) + 'K';
+  return '$' + Math.round(n);
+}
+
+function slide() {
+  const p = gp();
+  document.getElementById('budgetV').textContent = '$' + p.budget + 'B';
+  document.getElementById('ltaV').textContent    = p.lta + '%';
+  document.getElementById('spotV').textContent   = p.spot + '%';
+  document.getElementById('n3sV').textContent    = p.n3s + '%';
+  document.getElementById('hbmsV').textContent   = p.hbms + '%';
+  document.getElementById('cowsV').textContent   = p.cows + '%';
+  document.getElementById('bn3V').textContent    = p.bn3;
+  document.getElementById('bhbmV').textContent   = p.bhbm;
+  document.getElementById('bcowV').textContent   = p.bcow;
+  document.getElementById('pill-n3').textContent  = p.n3s + '%';
+  document.getElementById('pill-hbm').textContent = p.hbms + '%';
+  document.getElementById('pill-cow').textContent = p.cows + '%';
+  syncInlineControls();
+  schedRun();
+}
+
+function syncInlineControls() {
+  const p = gp();
+  document.getElementById('ic-spotR').value   = p.spot;
+  document.getElementById('ic-ltaR').value    = p.lta;
+  document.getElementById('ic-budgetR').value = p.budget;
+  document.getElementById('ic-spot').textContent   = p.spot + '%';
+  document.getElementById('ic-lta').textContent    = p.lta + '%';
+  document.getElementById('ic-budget').textContent = '$' + p.budget + 'B';
+}
+
+function icSlide() {
+  const sp = +document.getElementById('ic-spotR').value;
+  const lt = +document.getElementById('ic-ltaR').value;
+  const bg = +document.getElementById('ic-budgetR').value;
+  document.getElementById('ic-spot').textContent   = sp + '%';
+  document.getElementById('ic-lta').textContent    = lt + '%';
+  document.getElementById('ic-budget').textContent = '$' + bg + 'B';
+  // sync back to sidebar
+  document.getElementById('spot').value   = sp;   document.getElementById('spotV').textContent   = sp + '%';
+  document.getElementById('lta').value    = lt;   document.getElementById('ltaV').textContent    = lt + '%';
+  document.getElementById('budget').value = bg;   document.getElementById('budgetV').textContent = '$' + bg + 'B';
+  schedRun();
+}
+
+function schedRun() {
+  clearTimeout(timer);
+  document.getElementById('sDot').className = 'sdot run';
+  document.getElementById('sLbl').textContent = 'Running HiGHS solver...';
+  timer = setTimeout(runAll, 400);
+}
+
+async function runAll() {
+  if (!pyodide) return;
+  const p = gp();
+  for (const [k, sc] of Object.entries(SC)) {
+    const raw = await pyodide.runPythonAsync(
+      `lp(${p.budget},${p.lta},${p.n3s},${p.hbms},${p.cows},${p.spot},${p.bn3},${p.bhbm},${p.bcow},${sc.n3m},${sc.hm},${sc.cm},${sc.sm})`
+    );
+    res[k] = JSON.parse(raw);
+    if (k === 'baseline' && res[k].ok) baseGPUs = res[k].G;
+    updateCard(k);
+  }
+  document.getElementById('sDot').className = 'sdot';
+  document.getElementById('sLbl').textContent = 'Optimization complete';
+  renderAll();
+}
+
+function updateCard(k) {
+  const r = res[k];
+  if (!r || !r.ok) return;
+  document.getElementById('G-' + k).textContent = fmt(r.G);
+  const lost = baseGPUs ? Math.max(0, baseGPUs - r.G) : 0;
+  const revEl = document.getElementById('R-' + k);
+  if (lost === 0) {
+    revEl.textContent = 'No revenue at risk';
+    revEl.className = 'sc-rev';
+  } else {
+    revEl.textContent = fmtM(lost * REV_PER) + ' revenue at risk';
+    revEl.className = 'sc-rev risk';
+  }
+  const de = document.getElementById('D-' + k);
+  if (k === 'baseline' || !baseGPUs) {
+    de.textContent = 'baseline';
+    de.className = 'sc-delta';
+  } else {
+    const d = r.G - baseGPUs, pct = Math.round(d / baseGPUs * 100);
+    de.textContent = (d >= 0 ? '+' : '') + fmt(d) + ' (' + pct + '%)';
+    de.className = 'sc-delta ' + (d >= 0 ? 'pos' : 'neg');
+  }
+  const be = document.getElementById('B-' + k);
+  be.textContent = r.bind + ' binding';
+}
+
+function renderAll() {
+  const r = res['baseline'];
+  if (!r || !r.ok) return;
+  renderBanner(r);
+  renderNegotiate(r);
+  renderPlan();
+  renderAllocate(r);
+}
+
+/* ── Banner ── */
+function renderBanner(r) {
+  const bind = r.bind;
+  const slack = Object.entries(r.u).filter(([k]) => k !== bind).sort((a, b) => a[1] - b[1]);
+  document.getElementById('lpText').innerHTML =
+    `Under baseline conditions the LP shipped <strong>${fmt(r.G)} accelerators</strong> at <strong>${fmtM(r.cpg)} per unit</strong>. ` +
+    `<strong>${bind}</strong> is your binding constraint at <strong>${r.u[bind]}% utilization</strong> ` +
+    `meaning buying more of any other resource yields zero additional output until ${bind} allocation increases. ` +
+    `${slack[0][0]} has the most available slack at ${(100 - slack[0][1]).toFixed(1)}% remaining.`;
+}
+
+/* ── Negotiate ── */
+function renderNegotiate(r) {
+  const sh = r.sh;
+  const maxSh = Math.max(...Object.values(sh), 1);
+  const top = Object.entries(sh).sort((a, b) => b[1] - a[1])[0];
+
+  document.getElementById('negRecText').innerHTML =
+    `Your binding constraint is <strong>${r.bind}</strong>. Prioritise <strong>${top[0]}</strong> in your next LTA negotiation. ` +
+    `The LP values each additional unit at <strong>${fmtSP(top[1])}</strong> meaning you can justify paying up to ` +
+    `that amount above market rate per unit secured. Every 1,000 additional ${top[0]} units unlocks ` +
+    `<strong>${fmt(Math.round(1000 * top[1] / r.cpg))} accelerators</strong> and ` +
+    `<strong>${fmtM(Math.round(1000 * top[1] / r.cpg) * REV_PER)}</strong> in additional revenue capacity.`;
+
+  const names = ['N3 wafer', 'HBM', 'CoWoS'];
+  document.getElementById('spRows').innerHTML = names.map(n => {
+    const v = sh[n], pct = Math.round(v / maxSh * 100);
+    const isTop = v === Math.max(...Object.values(sh));
+    const action = isTop
+      ? `Priority resource this quarter. You can justify paying up to <strong>${fmtSP(v)}</strong> per additional unit in LTA negotiations.`
+      : `Lower priority. Secure enough to meet BOM ratios but focus negotiation effort on ${top[0]} first.`;
+    return `<div class="sp-row">
+      <div class="sp-hd"><span class="sp-name">${n}</span><span class="sp-val">${fmtSP(v)}</span></div>
+      <div class="sp-desc">Value gained per additional unit secured in your procurement plan</div>
+      <div class="sp-track"><div class="sp-fill" style="width:${pct}%"></div></div>
+      <div class="sp-action">${action}</div>
+    </div>`;
+  }).join('');
+
+  const cbars = [
+    { name: 'N3 wafer', util: r.n3.u },
+    { name: 'HBM', util: r.hbm.u },
+    { name: 'CoWoS', util: r.cow.u },
+    { name: 'Budget', util: r.u['Budget'] },
+  ];
+  document.getElementById('cbarRows').innerHTML = cbars.map(v => {
+    const isB = v.util > 95, isW = v.util > 70;
+    return `<div class="cbar">
+      <div class="cbar-hd"><span class="cbar-name">${v.name}</span><span class="cbar-pct">${v.util}%</span></div>
+      <div class="cbar-track"><div class="cbar-fill ${isB ? 'danger' : isW ? 'warn' : ''}" style="width:${Math.min(v.util,100)}%"></div></div>
+      <div class="cbar-note">${isB ? 'Binding constraint. Directly limits total output.' : isW ? 'Near capacity. Monitor in next quarter.' : (100 - v.util).toFixed(1) + '% slack remaining.'}</div>
+    </div>`;
+  }).join('');
+
+  if (negC) negC.destroy();
+  negC = new Chart(document.getElementById('negChart'), {
+    type: 'bar',
+    data: {
+      labels: names,
+      datasets: [{ data: names.map(n => Math.round(sh[n])), backgroundColor: ['#b7e4c7', '#95d5b2', '#52b788'], borderRadius: 5 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => fmtSP(ctx.raw) + ' per additional unit' } } },
+      scales: {
+        x: { ticks: { color: '#4a6358', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#4a6358', font: { size: 10 }, callback: v => fmtSP(v) }, grid: { color: 'rgba(26,71,49,0.05)' }, title: { display: true, text: 'Negotiation value per additional unit', color: '#4a6358', font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+/* ── Plan ── */
+function renderPlan() {
+  const r = res[selSc];
+  if (!r || !r.ok) return;
+  const bind = r.bind;
+  const p = gp();
+
+  const whyMap = {
+    'N3 wafer': `N3 wafer is binding because TSMC's advanced node capacity is limited to <strong>${p.n3s}% of theoretical market supply</strong>. Nvidia, Apple, and AMD all compete for the same fab slots. Your budget and packaging capacity are underutilised because N3 runs out first. To unlock more output, negotiate additional N3 wafer LTA contracts with TSMC directly.`,
+    'HBM': `HBM is binding because you need <strong>${p.bhbm} stacks per accelerator</strong> and market availability is at <strong>${p.hbms}%</strong>. SK Hynix (60% share) and Samsung are both sold out through 2026. Your N3 and CoWoS capacity is sitting idle because there is not enough HBM to feed them. Priority action: qualify Micron as a secondary HBM supplier to diversify away from the SK Hynix / Samsung duopoly.`,
+    'CoWoS': `CoWoS packaging is binding because TSMC's advanced packaging lines are at <strong>${p.cows}% availability</strong> and Nvidia holds priority allocation through a multi-year capacity agreement. Even if you secured more N3 dies and HBM stacks, you cannot assemble them without CoWoS slots. This is the structural bottleneck SemiAnalysis identified as persisting through mid-2026. Consider qualifying Intel EMIB packaging as an alternative source for inference-class accelerators.`,
+    'Budget': `Budget is your binding constraint this quarter. All three supply resources have available slack but your <strong>$${p.budget}B quarterly allocation</strong> runs out before you hit physical supply limits. Increasing the quarterly budget or renegotiating LTA pricing downward would directly increase your accelerator output with no supply chain changes required.`,
+  };
+  document.getElementById('whyText').innerHTML = whyMap[bind] || 'Select a scenario card above.';
+
+  const scKeys = ['baseline', 'taiwan', 'hbm', 'export'];
+  const scLbl  = { baseline: 'Baseline', taiwan: 'Taiwan risk', hbm: 'Samsung yield', export: 'Export controls' };
+  document.getElementById('hmBody').innerHTML = scKeys.map(k => {
+    const rv = res[k]; if (!rv || !rv.ok) return '';
+    const u = rv.u;
+    const cell = v => `<td class="${v > 95 ? 'hm-hi' : v > 70 ? 'hm-md' : 'hm-lo'}">${v.toFixed(1)}%</td>`;
+    return `<tr><td class="sc-lbl">${scLbl[k]}</td>${cell(u['N3 wafer'])}${cell(u['HBM'])}${cell(u['CoWoS'])}${cell(u['Budget'])}</tr>`;
+  }).join('');
+
+  const lostRevs = scKeys.map(k => {
+    const rv = res[k];
+    if (!rv || !rv.ok || !baseGPUs) return 0;
+    return Math.round(Math.max(0, baseGPUs - rv.G) * REV_PER / 1e6);
+  });
+
+  if (planC) planC.destroy();
+  planC = new Chart(document.getElementById('planChart'), {
+    type: 'bar',
+    data: {
+      labels: scKeys.map(k => scLbl[k]),
+      datasets: [{ label: 'Revenue at risk ($M)', data: lostRevs, backgroundColor: ['#d8f3dc', '#b7e4c7', '#95d5b2', '#74c69d'], borderRadius: 5 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => '$' + ctx.raw + 'M revenue at risk' } } },
+      scales: {
+        x: { ticks: { color: '#4a6358', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#4a6358', font: { size: 10 }, callback: v => '$' + v + 'M' }, grid: { color: 'rgba(26,71,49,0.05)' }, title: { display: true, text: 'Revenue at risk ($M)', color: '#4a6358', font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+/* ── Allocate ── */
+function renderAllocate(r) {
+  const teams = [
+    { name: 'N3 procurement',    lc: r.n3.lc,  sc: r.n3.sc,  total: r.n3.lc  + r.n3.sc  },
+    { name: 'HBM procurement',   lc: r.hbm.lc, sc: r.hbm.sc, total: r.hbm.lc + r.hbm.sc },
+    { name: 'CoWoS procurement', lc: r.cow.lc, sc: r.cow.sc, total: r.cow.lc + r.cow.sc },
+  ];
+  const tc = r.tc;
+  const pcts = teams.map(t => Math.round(t.total / tc * 100));
+  const fills = ['', 'b2', 'b3'];
+
+  document.getElementById('allocRows').innerHTML = teams.map((t, i) => `
+    <div class="arow">
+      <span class="arow-team">${t.name}</span>
+      <div class="arow-track">
+        <div class="arow-fill ${fills[i]}" style="width:${pcts[i]}%">
+          <span class="arow-lbl">${fmtM(t.total)}</span>
+        </div>
+      </div>
+      <span class="arow-pct">${pcts[i]}%</span>
+    </div>`).join('');
+
+  const bindTeam = r.bind === 'N3 wafer' ? 'N3 procurement' : r.bind === 'HBM' ? 'HBM procurement' : 'CoWoS procurement';
+  document.getElementById('allocRat').textContent =
+    `Recommended split: ${pcts[0]}% to N3, ${pcts[1]}% to HBM, ${pcts[2]}% to CoWoS. ` +
+    `${bindTeam} is your priority team this quarter as ${r.bind} is the binding constraint. ` +
+    `Do not reallocate budget away from ${r.bind} or output will fall directly.`;
+
+  // Donut
+  const donutData = [r.n3.lc, r.hbm.lc, r.cow.lc, r.n3.sc, r.hbm.sc, r.cow.sc].map(v => Math.round(v / 1e6));
+  if (donutChart) donutChart.destroy();
+  donutChart = new Chart(document.getElementById('donutC'), {
+    type: 'doughnut',
+    data: {
+      labels: ['N3 LTA', 'HBM LTA', 'CoWoS LTA', 'N3 Spot', 'HBM Spot', 'CoWoS Spot'],
+      datasets: [{ data: donutData, backgroundColor: ['#1a4731','#2d6a4f','#40916c','#74c69d','#95d5b2','#d8f3dc'], borderWidth: 2, borderColor: '#fff' }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'right', labels: { color: '#4a6358', font: { size: 10 }, boxWidth: 10, padding: 8 } } } }
+  });
+
+  // Waterfall
+  const wfLabels = ['N3 LTA','N3 Spot','HBM LTA','HBM Spot','CoWoS LTA','CoWoS Spot'];
+  const wfData = [r.n3.lc, r.n3.sc, r.hbm.lc, r.hbm.sc, r.cow.lc, r.cow.sc].map(v => Math.round(v / 1e6));
+  if (wfChart) wfChart.destroy();
+  wfChart = new Chart(document.getElementById('waterfallC'), {
+    type: 'bar',
+    data: {
+      labels: wfLabels,
+      datasets: [{ data: wfData, backgroundColor: ['#1a4731','#52b788','#2d6a4f','#74c69d','#40916c','#b7e4c7'], borderRadius: 5 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#4a6358', font: { size: 9 }, maxRotation: 35 }, grid: { display: false } },
+        y: { ticks: { color: '#4a6358', font: { size: 10 }, callback: v => '$' + v + 'M' }, grid: { color: 'rgba(26,71,49,0.05)' } }
+      }
+    }
+  });
+
+  // Table
+  const rows = [
+    { name: 'N3 wafer',   d: r.n3,  bind: r.bind === 'N3 wafer' },
+    { name: 'HBM stacks', d: r.hbm, bind: r.bind === 'HBM' },
+    { name: 'CoWoS slots',d: r.cow, bind: r.bind === 'CoWoS' },
+  ];
+  document.getElementById('aBody').innerHTML = rows.map(row => `
+    <tr class="${row.bind ? 'brow' : ''}">
+      <td>${row.name}</td>
+      <td class="mono">${fmt(row.d.l)}</td>
+      <td class="mono">${fmt(row.d.s)}</td>
+      <td class="mono">${fmtM(row.d.lc)}</td>
+      <td class="mono">${fmtM(row.d.sc)}</td>
+      <td class="mono">${row.d.u}%</td>
+      <td><span class="bp ${row.bind ? 'bp-y' : 'bp-n'}">${row.bind ? 'Binding' : 'Available'}</span></td>
+    </tr>`).join('');
+}
+
+function pickSc(k) {
+  selSc = k;
+  document.querySelectorAll('.sc').forEach(c => c.classList.remove('active'));
+  document.getElementById('C-' + k).classList.add('active');
+  if (res[k] && res[k].ok) renderPlan();
+}
+
+function goTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.getElementById('tb-' + tab).classList.add('active');
+  document.getElementById('tp-' + tab).classList.add('active');
+}
+
+init();
+</script>
+</body>
+</html>
